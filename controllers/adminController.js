@@ -1878,6 +1878,7 @@ module.exports = {
   adminDashboard,
   getAllUsers,
   addEmployee,
+  updateUser,
   addAdmin,
   bindDevice,
   getUserDeviceBinding,
