@@ -15,6 +15,7 @@ router.use(auditMiddleware);
 router.get('/dashboard', adminController.adminDashboard);
 router.get('/users', adminController.getAllUsers);
 router.post('/users', adminController.addEmployee);
+router.put('/users/:userId', adminController.updateUser);
 router.post('/admins', superAdminMiddleware, adminController.addAdmin);
 router.post('/users/:userId/reset-device', adminController.resetDevice);
 router.post('/users/:userId/bind-device', adminController.bindDevice);

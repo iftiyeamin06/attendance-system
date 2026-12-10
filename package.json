@@ -9,6 +9,7 @@
     "dev": "nodemon app.js",
     "test": "npm run migrate && node app.js & sleep 3 && node test/run-tests.js",
     "migrate": "node bin/migrate.js",
+    "seed:demo": "node scripts/seed-live-demo.js",
     "test:setup": "node test/setup-db.js",
     "test:api": "node test/run-tests.js"
   },

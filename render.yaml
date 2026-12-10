@@ -9,6 +9,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_DEMO
+        value: "true"
       - key: ATTENDANCE_TIME_ZONE
         value: Asia/Dhaka
       - key: TZ

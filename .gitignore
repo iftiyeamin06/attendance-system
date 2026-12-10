@@ -4,3 +4,8 @@ database.sqlite
 *.sqlite
 *.log
 .DS_Store
+database/
+t_creds.json
+temp_*.json
+sync-check.tmp.js
+test_response.html

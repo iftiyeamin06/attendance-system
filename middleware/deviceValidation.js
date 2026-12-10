@@ -29,7 +29,18 @@ async function isTrustRevoked(userId, trust) {
   return true;
 }
 
+// Demo accounts (@attendance.local) skip device binding so the public demo works
+// from any browser. Real employee accounts keep the full binding check.
+function isDemoAccount(user) {
+  return typeof user?.email === 'string' && user.email.endsWith('@attendance.local');
+}
+
 async function deviceValidationMiddleware(req, res, next) {
+  if (isDemoAccount(req.user)) {
+    req.deviceValidationResult = { valid: true, trustLevel: 'demo' };
+    return next();
+  }
+
   const deviceUuid = req.headers['x-device-uuid'];
   const presentedSecret = req.headers['x-device-secret'];
 

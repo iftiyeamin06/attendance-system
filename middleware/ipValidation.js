@@ -128,7 +128,18 @@ function usesTrustProxy(req) {
   return !!req.app.get('trust proxy');
 }
 
+// Demo accounts (@attendance.local) skip the office-IP gate so anyone viewing the
+// public demo can try clock-in. Real employee accounts still require the office IP.
+function isDemoAccount(user) {
+  return typeof user?.email === 'string' && user.email.endsWith('@attendance.local');
+}
+
 async function ipValidationMiddleware(req, res, next) {
+  if (isDemoAccount(req.user)) {
+    req.ipValidationResult = { valid: true, demo: true, clientIp: extractClientIp(req) };
+    return next();
+  }
+
   let allowedIp;
 
   allowedIp = await cache.getOfficeIP();

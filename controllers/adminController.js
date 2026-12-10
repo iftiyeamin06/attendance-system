@@ -290,32 +290,24 @@ async function adminDashboard(req, res) {
     const officeStartTime = startSetting ? startSetting.value : '09:00';
     const graceMinutes = graceSetting ? parseInt(graceSetting.value) : 10;
 
+    // Active overnight: still checked-in from previous shiftDate
+    const activeOvernightLogsRaw = await AttendanceLog.findAll({
+      where: { clockOutTime: null, shiftDate: { [Op.lt]: todayStr }, isManual: false },
+      include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email'] }],
+      order: [['clockInTime', 'DESC']],
+    });
+    let activeOvernightData = activeOvernightLogsRaw.map(log => ({
+      id: log.id,
+      user: { id: log.user.id, name: log.user.name, email: log.user.email },
+      clock_in_time: log.clockInTime,
+      clock_out_time: log.clockOutTime,
+      shift_date: log.shiftDate,
+      is_auto_closed: log.isAutoClosed,
+    }));
+
     if (!dailyLogs) {
-      // ponytail: include overnight shift from yesterday (active or closed today) so dashboard not empty after noon; full fix would be shift-aware todayStr
-      const yesterdayStr = addDaysToYmd(todayStr, -1);
-      const activeOvernightLogs = await AttendanceLog.findAll({
-        where: {
-          shiftDate: yesterdayStr,
-          [Op.or]: [
-            { clockOutTime: null },
-            { clockOutTime: { [Op.gte]: dayStart, [Op.lte]: dayEnd } },
-          ],
-        },
-        include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email'] }],
-        order: [['clockInTime', 'DESC']],
-      });
       const todayLogs = await AttendanceLog.findAll({
-        where: {
-          // Attribute each log to the calendar day its clock-in happened on.
-          // shiftDate is not included: for overnight shifts a 1 AM clock-in has
-          // shiftDate = previous day, and OR-ing it back in would either hide
-          // the log from today's view or (as before) double-count it on both
-          // days. Every log has exactly one clock-in day.
-          clockInTime: {
-            [Op.gte]: dayStart,
-            [Op.lte]: dayEnd,
-          },
-        },
+        where: { shiftDate: todayStr },
         include: [
           {
             model: User,
@@ -325,10 +317,7 @@ async function adminDashboard(req, res) {
         ],
         order: [['clockInTime', 'DESC']],
       });
-      // Merge active overnight from yesterday so dashboard not empty after 12pm, then sort by most recent clockIn on top
-      const merged = [...activeOvernightLogs, ...todayLogs];
-      const deduped = Array.from(new Map(merged.map(l => [l.id, l])).values());
-      const logs = deduped.sort((a, b) => new Date(b.clockInTime) - new Date(a.clockInTime));
+      const logs = todayLogs.sort((a, b) => new Date(b.clockInTime) - new Date(a.clockInTime));
 
       const logIds = logs.map(l => l.id);
       const partialLeaves = await require('../models').Leave.findAll({
@@ -430,6 +419,12 @@ async function adminDashboard(req, res) {
       officeIp = setting ? setting.value : process.env.OFFICE_PUBLIC_IP;
     }
 
+    // Enrich active overnight with elapsed
+    activeOvernightData = activeOvernightData.map(r => ({
+      ...r,
+      elapsed: r.clock_in_time ? (() => { const ms = Date.now() - new Date(r.clock_in_time).getTime(); const h=Math.floor(ms/3600000); const m=Math.floor((ms%3600000)/60000); return `${h}h ${m}m`; })() : '—',
+    }));
+
     return res.json({
       success: true,
       data: {
@@ -438,15 +433,13 @@ async function adminDashboard(req, res) {
         office_start_time: officeStartTime,
         grace_period_minutes: graceMinutes,
         attendance_today: dailyLogs,
+        active_overnight: activeOvernightData,
         employees: employees,
       },
     });
   } catch (err) {
     console.error('Admin dashboard error:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'An error occurred.',
-    });
+    return res.status(500).json({ success: false, message: 'An error occurred.' });
   }
 }
 
@@ -647,11 +640,11 @@ async function addManualPunch(req, res) {
       });
     }
 
-    const manualStatus = validateManualStatus(status);
-    if (!manualStatus) {
+    const manualStatus = status === 'AUTO' ? null : validateManualStatus(status);
+    if (!manualStatus && status !== 'AUTO') {
       return res.status(400).json({
         success: false,
-        message: 'status must be one of PRESENT, LATE, ABSENT.',
+        message: 'status must be one of PRESENT, LATE, ABSENT, AUTO.',
       });
     }
 
@@ -1035,6 +1028,14 @@ async function getEmployeeMonthlySummary(req, res) {
     const monthStartStr = localDateStr(monthStart);
     const monthEndStr = localDateStr(monthEnd);
 
+    // Count only elapsed days for the current month; otherwise mid-month reports
+    // show the remaining days as absences.
+    const isCurrentMonth = targetMonth === now.getMonth() && targetYear === now.getFullYear();
+    const periodEnd = isCurrentMonth
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+      : monthEnd;
+    const periodEndStr = localDateStr(periodEnd);
+
     const officeTimes = await (require('./leaveController')).getOfficeTimes();
     const officeStartTime = officeTimes.start;
 
@@ -1048,7 +1049,7 @@ async function getEmployeeMonthlySummary(req, res) {
       where: {
         userId,
         [Op.or]: [
-          { clockInTime: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
+          { clockInTime: { [Op.gte]: monthStart, [Op.lte]: periodEnd } },
           { status: 'ON_LEAVE', createdAt: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
         ],
       },
@@ -1074,7 +1075,7 @@ async function getEmployeeMonthlySummary(req, res) {
     });
     const holidayDates = new Set(holidays.map(h => h.date));
 
-    const totalWorkdays = countWeekdays(monthStart, monthEnd, holidayDates);
+    const totalWorkdays = countWeekdays(monthStart, periodEnd, holidayDates);
 
     let present = 0;
     let late = 0;
@@ -1086,7 +1087,7 @@ async function getEmployeeMonthlySummary(req, res) {
 
     const dailyBreakdown = [];
 
-    for (let d = new Date(monthStart); d <= monthEnd; d.setDate(d.getDate() + 1)) {
+    for (let d = new Date(monthStart); d <= periodEnd; d.setDate(d.getDate() + 1)) {
       const dateStr = localDateStr(d);
       const dayOfWeek = d.getDay();
 
@@ -1228,6 +1229,48 @@ function countWeekdays(start, end, holidayDates) {
   return count;
 }
 
+async function updateUser(req, res) {
+  try {
+    const { userId } = req.params;
+    const { name, email } = req.body || {};
+
+    const user = await User.findByPk(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) {
+        return res.status(400).json({ success: false, message: 'Name cannot be empty.' });
+      }
+      user.name = trimmed;
+    }
+
+    if (email !== undefined && email !== user.email) {
+      const normalized = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+        return res.status(400).json({ success: false, message: 'Invalid email address.' });
+      }
+      const existing = await User.findOne({ where: { email: normalized } });
+      if (existing) {
+        return res.status(409).json({ success: false, message: 'A user with this email already exists.' });
+      }
+      user.email = normalized;
+    }
+
+    await user.save();
+    return res.json({
+      success: true,
+      message: 'User updated.',
+      data: { id: user.id, name: user.name, email: user.email, role: user.role },
+    });
+  } catch (err) {
+    console.error('Update user error:', err);
+    return res.status(500).json({ success: false, message: 'An error occurred while updating the user.' });
+  }
+}
+
 async function deleteUser(req, res) {
   try {
     const { userId } = req.params;
@@ -1296,6 +1339,14 @@ async function getAllEmployeesMonthlySummary(req, res) {
     const monthStartStr = localDateStr(monthStart);
     const monthEndStr = localDateStr(monthEnd);
 
+    // Count only elapsed days for the current month; otherwise mid-month reports
+    // show the remaining days as absences.
+    const isCurrentMonth = targetMonth === now.getMonth() && targetYear === now.getFullYear();
+    const periodEnd = isCurrentMonth
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+      : monthEnd;
+    const periodEndStr = localDateStr(periodEnd);
+
     const officeTimes = await (require('./leaveController')).getOfficeTimes();
     const officeStartTime = officeTimes.start;
     const [startH, startM] = officeStartTime.split(':').map(Number);
@@ -1316,7 +1367,7 @@ async function getAllEmployeesMonthlySummary(req, res) {
           [Op.in]: employees.map(e => e.id),
         },
         [Op.or]: [
-          { clockInTime: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
+          { clockInTime: { [Op.gte]: monthStart, [Op.lte]: periodEnd } },
           { status: 'ON_LEAVE', createdAt: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
         ],
       },
@@ -1345,7 +1396,7 @@ async function getAllEmployeesMonthlySummary(req, res) {
     });
     const holidayDates = new Set(holidays.map(h => h.date));
 
-    const totalWorkdays = countWeekdays(monthStart, monthEnd, holidayDates);
+    const totalWorkdays = countWeekdays(monthStart, periodEnd, holidayDates);
 
     let kpiTotalShifts = 0;
     let kpiTotalOnTime = 0;
@@ -1367,7 +1418,7 @@ async function getAllEmployeesMonthlySummary(req, res) {
       let unpaidLeaveDays = 0;
       let totalWorkMinutes = 0;
 
-      for (let d = new Date(monthStart); d <= monthEnd; d.setDate(d.getDate() + 1)) {
+      for (let d = new Date(monthStart); d <= periodEnd; d.setDate(d.getDate() + 1)) {
         const dateStr = localDateStr(d);
         const dayOfWeek = d.getDay();
         if (dayOfWeek === 0 || dayOfWeek === 6) continue;
@@ -1488,6 +1539,14 @@ async function exportMonthlyReportCsv(req, res) {
     const monthStartStr = localDateStr(monthStart);
     const monthEndStr = localDateStr(monthEnd);
 
+    // Count only elapsed days for the current month; otherwise mid-month CSVs
+    // show the remaining days as absences.
+    const isCurrentMonth = targetMonth === now.getMonth() && targetYear === now.getFullYear();
+    const periodEnd = isCurrentMonth
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+      : monthEnd;
+    const periodEndStr = localDateStr(periodEnd);
+
     const officeTimes = await (require('./leaveController')).getOfficeTimes();
     const officeStartTime = officeTimes.start;
     const [startH, startM] = officeStartTime.split(':').map(Number);
@@ -1504,8 +1563,8 @@ async function exportMonthlyReportCsv(req, res) {
       where: {
         userId: { [Op.in]: employees.map(e => e.id) },
         [Op.or]: [
-          { shiftDate: { [Op.gte]: monthStartStr, [Op.lte]: monthEndStr } },
-          { shiftDate: null, clockInTime: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
+          { shiftDate: { [Op.gte]: monthStartStr, [Op.lte]: periodEndStr } },
+          { shiftDate: null, clockInTime: { [Op.gte]: monthStart, [Op.lte]: periodEnd } },
           { status: 'ON_LEAVE', createdAt: { [Op.gte]: monthStart, [Op.lte]: monthEnd } },
         ],
       },
@@ -1531,7 +1590,7 @@ const partialLeaves = leaves.filter(l => l.leaveType === 'partial');
     });
     const holidayDates = new Set(holidays.map(h => h.date));
 
-    const totalWorkdays = countWeekdays(monthStart, monthEnd, holidayDates);
+    const totalWorkdays = countWeekdays(monthStart, periodEnd, holidayDates);
 
     const csvData = employees.map(emp => {
       const empLogs = logs.filter(l => l.userId === emp.id);
@@ -1548,7 +1607,7 @@ const partialLeaves = leaves.filter(l => l.leaveType === 'partial');
       let unpaidLeaveDays = 0;
       let totalWorkMinutes = 0;
 
-      for (let d = new Date(monthStart); d <= monthEnd; d.setDate(d.getDate() + 1)) {
+      for (let d = new Date(monthStart); d <= periodEnd; d.setDate(d.getDate() + 1)) {
         const dateStr = localDateStr(d);
         const dayOfWeek = d.getDay();
         if (dayOfWeek === 0 || dayOfWeek === 6) continue;

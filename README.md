@@ -12,10 +12,12 @@ Most attendance systems either trust the client entirely (easy to spoof) or requ
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| **Employee** | `test@gmail.com` | `pass123` |
-| **Admin** | `superadmin@attendance.local` | `Superadmin#2026` |
+| **Employee** | `demo@attendance.local` | `pass123` |
+| **Admin** | `admin@attendance.local` | `pass123` |
 
 > **Note:** The free-tier Render instance spins down after 15 minutes of inactivity. A GitHub Action pings `/api/health` every 14 minutes to keep it warm, but the first load after a cold start may take 10–15 seconds.
+>
+> Demo accounts (`@attendance.local`) skip the office-IP and device-binding checks so you can try clock-in from anywhere. Real employee accounts keep both checks.
 
 ## Core Features
 
@@ -63,6 +65,7 @@ Shifts that cross midnight (e.g., 22:00–06:00) break naive date math. The back
 *   **Render:** Web service, `npm run start:render` (runs migrations then starts server). Health check at `/api/health`.
 *   **Supabase:** Uses Transaction Pooler (port `6543`) with `?pgbouncer=true` because Render's IPv4-only egress can't reach Supabase's direct IPv6 endpoint.
 *   **Environment variables** (set in Render dashboard): `JWT_SECRET`, `DATABASE_URL` (pooler URL), `OFFICE_PUBLIC_IP`, `ATTENDANCE_TIME_ZONE`, `TRUST_PROXY=true`, `NODE_ENV=production`.
+*   **Demo data:** set `SEED_DEMO=true` and `npm run migrate` will create demo employees plus ~20 days of attendance on a fresh database. On an existing database it only fills in missing demo days, never deletes data.
 *   **Keep-alive:** `.github/workflows/keep-alive.yml` runs `curl` against `/api/health` every 14 minutes via cron (`*/14 * * * *`). This prevents the free instance from spinning down.
 
 ## Local Development
