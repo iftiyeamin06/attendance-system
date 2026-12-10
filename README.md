@@ -19,6 +19,14 @@ Most attendance systems either trust the client entirely (easy to spoof) or requ
 >
 > Demo accounts (`@attendance.local`) skip the office-IP and device-binding checks so you can try clock-in from anywhere. Real employee accounts keep both checks.
 
+## Screenshots
+
+| Login | Admin dashboard |
+| :---: | :---: |
+| ![Login](docs/screenshots/login.jpeg) | ![Admin dashboard](docs/screenshots/admin-dashboard.jpeg) |
+
+![Employee dashboard](docs/screenshots/employee-dashboard.jpeg)
+
 ## Core Features
 
 ### Device & IP Binding (The Anti-Spoof Layer)
