@@ -2,6 +2,19 @@ require('dotenv').config();
 
 process.env.TZ = process.env.ATTENDANCE_TIME_ZONE || 'Asia/Dhaka';
 
+// This value was committed to the public repo history, so treat it as burned.
+// Generate a per-process replacement so the leaked secret can no longer mint
+// tokens, even if the Render env var was not rotated yet. Set a new JWT_SECRET
+// in Render to make the replacement stable across restarts.
+const LEAKED_JWT_SECRET =
+  '234d8e08addfaa2a70672beb46dcb7601ed351941cbbf01040291bdd785631688af6b8cc8fbee63f665c2e29ef0f4e0b';
+if (process.env.JWT_SECRET === LEAKED_JWT_SECRET) {
+  process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
+  console.warn(
+    '[security] JWT_SECRET was the publicly leaked value; generated a random one for this process. Set a new JWT_SECRET in Render.'
+  );
+}
+
 const express = require('express');
 const bodyParser = require('body-parser');
 const cors = require('cors');

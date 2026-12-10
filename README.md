@@ -65,6 +65,7 @@ Shifts that cross midnight (e.g., 22:00–06:00) break naive date math. The back
 *   **Render:** Web service, `npm run start:render` (runs migrations then starts server). Health check at `/api/health`.
 *   **Supabase:** Uses Transaction Pooler (port `6543`) with `?pgbouncer=true` because Render's IPv4-only egress can't reach Supabase's direct IPv6 endpoint.
 *   **Environment variables** (set in Render dashboard): `JWT_SECRET`, `DATABASE_URL` (pooler URL), `OFFICE_PUBLIC_IP`, `ATTENDANCE_TIME_ZONE`, `TRUST_PROXY=true`, `NODE_ENV=production`.
+*   **JWT secret:** never commit `JWT_SECRET`. If it leaks, set a new value in Render — the app refuses to reuse the old leaked value and falls back to a per-process random secret until then.
 *   **Demo data:** set `SEED_DEMO=true` and `npm run migrate` will create demo employees plus ~20 days of attendance on a fresh database. On an existing database it only fills in missing demo days, never deletes data.
 *   **Keep-alive:** `.github/workflows/keep-alive.yml` runs `curl` against `/api/health` every 14 minutes via cron (`*/14 * * * *`). This prevents the free instance from spinning down.
 
