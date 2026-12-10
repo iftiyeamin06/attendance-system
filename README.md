@@ -72,9 +72,9 @@ Shifts that cross midnight (e.g., 22:00–06:00) break naive date math. The back
 
 *   **Render:** Web service, `npm run start:render` (runs migrations then starts server). Health check at `/api/health`.
 *   **Supabase:** Uses Transaction Pooler (port `6543`) with `?pgbouncer=true` because Render's IPv4-only egress can't reach Supabase's direct IPv6 endpoint.
-*   **Environment variables** (set in Render dashboard): `JWT_SECRET`, `DATABASE_URL` (pooler URL), `OFFICE_PUBLIC_IP`, `ATTENDANCE_TIME_ZONE`, `TRUST_PROXY=true`, `NODE_ENV=production`.
-*   **JWT secret:** never commit `JWT_SECRET`. If it leaks, set a new value in Render — the app refuses to reuse the old leaked value and falls back to a per-process random secret until then.
-*   **Demo data:** set `SEED_DEMO=true` and `npm run migrate` will create demo employees plus ~20 days of attendance on a fresh database. On an existing database it only fills in missing demo days, never deletes data.
+*   **Environment variables** (set in Render dashboard): `DATABASE_URL` (pooler URL), `OFFICE_PUBLIC_IP`, `ATTENDANCE_TIME_ZONE`, `TRUST_PROXY=true`, `NODE_ENV=production`. `JWT_SECRET` is optional.
+*   **JWT secret:** never commit `JWT_SECRET`. If it is missing or equals a value leaked in git history, the app derives a stable secret from the private `DATABASE_URL`, so sessions survive restarts without any dashboard change. Set `JWT_SECRET` explicitly if you prefer to control it.
+*   **Demo data:** `npm run migrate` seeds demo employees plus ~20 days of attendance when the database has no attendance records yet, so a fresh deployment never looks empty. Existing databases are left alone. `SEED_DEMO=true` also backfills an existing database; `SEED_DEMO=false` disables seeding entirely.
 *   **Keep-alive:** `.github/workflows/keep-alive.yml` runs `curl` against `/api/health` every 14 minutes via cron (`*/14 * * * *`). This prevents the free instance from spinning down.
 
 ## Local Development

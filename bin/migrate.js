@@ -43,7 +43,7 @@ async function runMigrations() {
       console.log('Created default employee: employee@attendance.local / employee123');
     }
 
-    if (process.env.SEED_DEMO === 'true') {
+    if (process.env.SEED_DEMO !== 'false') {
       await require('./seed-demo-data').seedDemoData();
     }
 

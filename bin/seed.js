@@ -20,8 +20,11 @@ async function seed() {
 
     // Create the default Super Admin (system setup account)
     const superAdminEmail = 'superadmin@attendance.local';
-    const superAdminPassword = 'Superadmin#2026';
+    // Never ship a known default password in a public repo.
+    const superAdminPassword =
+      process.env.SUPERADMIN_PASSWORD || require('crypto').randomBytes(12).toString('base64url');
     let superAdmin = await User.findOne({ where: { email: superAdminEmail } });
+    let superAdminCreated = false;
     if (!superAdmin) {
       superAdmin = await User.create({
         name: 'System Super Admin',
@@ -29,6 +32,7 @@ async function seed() {
         password: await bcrypt.hash(superAdminPassword, 12),
         role: 'superadmin',
       });
+      superAdminCreated = true;
       console.log(`Created Super Admin: ${superAdminEmail} / ${superAdminPassword}`);
     } else {
       console.log(`Super Admin exists: ${superAdminEmail}`);
@@ -155,7 +159,11 @@ async function seed() {
     }
 
     console.log('\nDone! Login credentials:');
-    console.log('Super Admin: superadmin@attendance.local / Superadmin#2026');
+    console.log(
+      superAdminCreated
+        ? `Super Admin: superadmin@attendance.local / ${superAdminPassword}`
+        : 'Super Admin: superadmin@attendance.local (existing, password unchanged)'
+    );
     console.log('Admin: admin@attendance.local / admin123');
     employees.forEach(e => console.log(`Employee: ${e.email} / ${e.password}`));
 

@@ -1,5 +1,6 @@
 // Seed demo attendance data so a fresh deployment never looks empty.
-// Enabled by SEED_DEMO=true (see render.yaml / README).
+// Runs by default when the database has no attendance; SEED_DEMO=false disables,
+// SEED_DEMO=true also backfills an existing database.
 const bcrypt = require('bcryptjs');
 const { User, AttendanceLog, Setting } = require('../models');
 const { localDateStr, deadlineEpoch, addDaysToYmd, formatWeekday } = require('../utils/date');
@@ -14,9 +15,14 @@ const PASSWORD = 'pass123';
 const DAYS = 20;
 
 async function seedDemoData() {
+  const isEmpty = (await AttendanceLog.count()) === 0;
+  // Default: only seed a fresh database, so real data is never touched.
+  // SEED_DEMO=true also backfills an existing database.
+  if (!isEmpty && process.env.SEED_DEMO !== 'true') return;
+
   // Only invent demo users on a fresh database; on an existing one the real
   // employees get the demo data instead of a pile of extra fake accounts.
-  if ((await AttendanceLog.count()) === 0) {
+  if (isEmpty) {
     const saltRounds = parseInt(process.env.BCRYPT_ROUNDS, 10) || 12;
     const hash = await bcrypt.hash(PASSWORD, saltRounds);
     for (const spec of DEMO_USERS) {

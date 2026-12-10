@@ -2,17 +2,20 @@ require('dotenv').config();
 
 process.env.TZ = process.env.ATTENDANCE_TIME_ZONE || 'Asia/Dhaka';
 
-// This value was committed to the public repo history, so treat it as burned.
-// Generate a per-process replacement so the leaked secret can no longer mint
-// tokens, even if the Render env var was not rotated yet. Set a new JWT_SECRET
-// in Render to make the replacement stable across restarts.
-const LEAKED_JWT_SECRET =
-  '234d8e08addfaa2a70672beb46dcb7601ed351941cbbf01040291bdd785631688af6b8cc8fbee63f665c2e29ef0f4e0b';
-if (process.env.JWT_SECRET === LEAKED_JWT_SECRET) {
-  process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
-  console.warn(
-    '[security] JWT_SECRET was the publicly leaked value; generated a random one for this process. Set a new JWT_SECRET in Render.'
-  );
+const crypto = require('crypto');
+
+// These values were committed to the public repo history, so they are burned.
+// Fall back to a secret derived from the private DATABASE_URL: stable across
+// restarts, no dashboard change needed, and identical on every instance.
+const BURNED_JWT_SECRETS = new Set([
+  '234d8e08addfaa2a70672beb46dcb7601ed351941cbbf01040291bdd785631688af6b8cc8fbee63f665c2e29ef0f4e0b',
+]);
+if (!process.env.JWT_SECRET || BURNED_JWT_SECRETS.has(process.env.JWT_SECRET)) {
+  const seed = process.env.DATABASE_URL || process.env.DATABASE_URL_POOLER || '';
+  process.env.JWT_SECRET = seed
+    ? crypto.createHmac('sha256', seed).update('attendance-system-jwt').digest('hex')
+    : crypto.randomBytes(32).toString('hex');
+  console.warn('[security] JWT_SECRET was missing or publicly leaked; using a derived secret.');
 }
 
 const express = require('express');
@@ -429,16 +432,19 @@ async function startServer() {
         where: { email: 'superadmin@attendance.local' },
       });
       if (!superAdmin) {
+        const superAdminPassword =
+          process.env.SUPERADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
         await User.create({
           name: 'System Super Admin',
           email: 'superadmin@attendance.local',
           password: await bcrypt.hash(
-            process.env.SUPERADMIN_PASSWORD || 'Superadmin#2026',
+            superAdminPassword,
             parseInt(process.env.BCRYPT_ROUNDS) || 12
           ),
           role: 'superadmin',
         });
-        console.log('Super Admin created: superadmin@attendance.local');
+        // Printed once on a fresh database so the operator can save it.
+        console.log(`Super Admin created: superadmin@attendance.local / ${superAdminPassword}`);
       }
 
       console.log('Database migrations applied.');
